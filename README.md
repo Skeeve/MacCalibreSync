@@ -157,19 +157,32 @@ rclone check "/Pfad/zur/Calibre Library" gdrive:Calibre --exclude ".caltrash/**"
 
 ## Gegenstück auf einem Linux-Server
 
-Ein Server kann die Bibliothek mit dem offiziellen rclone-Container regelmäßig aus dem Drive holen, z. B. per Docker Compose:
+Ein Server kann die Bibliothek mit dem offiziellen rclone-Container per Cron aus dem Drive holen. Der Container läuft nur für die Dauer des Syncs.
+
+`/opt/calibre-sync/compose.yaml`:
 
 ```yaml
 services:
   calibre-sync:
     image: rclone/rclone
-    restart: unless-stopped
+    profiles: ["cron"]            # nicht bei "docker compose up" starten
     volumes:
       - ./rclone:/config/rclone   # rclone.conf vom Mac hierher kopieren
       - /srv/calibre:/data
-    entrypoint: /bin/sh
-    command: -c 'while true; do rclone sync gdrive:Calibre /data/calibre --exclude ".caltrash/**"; sleep 3600; done'
+    command: >
+      sync gdrive:Calibre /data/calibre
+      --exclude ".caltrash/**"
+      --log-level INFO
 ```
+
+Cron-Eintrag (z. B. `crontab -e` als root; auf Alpine vorher `rc-update add crond && rc-service crond start`):
+
+```cron
+# Calibre-Bibliothek jede Nacht um 3:17 aus Google Drive holen
+17 3 * * *  cd /opt/calibre-sync && flock -n /tmp/calibre-sync.lock docker compose run --rm calibre-sync >> /var/log/calibre-sync.log 2>&1
+```
+
+`flock -n` verhindert, dass sich zwei Läufe überschneiden, falls einer länger dauert. Nachts zu synchronisieren hat den Vorteil, dass der Server nie einen Stand erwischt, den der Mac gerade erst hochlädt.
 
 Die Bibliothek auf dem Server nur lesen (z. B. mit calibre-web, Volume read-only), nie dort verändern.
 
