@@ -166,6 +166,9 @@ services:
   calibre-sync:
     image: rclone/rclone
     profiles: ["cron"]            # nicht bei "docker compose up" starten
+    user: "1000:1000"             # UID:GID des Besitzers von /srv/calibre (siehe `id`)
+    environment:
+      - RCLONE_CACHE_DIR=/tmp/rclone-cache   # ohne Home-Verzeichnis im Container
     volumes:
       - ./rclone:/config/rclone   # rclone.conf vom Mac hierher kopieren
       - /srv/calibre:/data
@@ -175,7 +178,13 @@ services:
       --log-level INFO
 ```
 
-Cron-Eintrag (z. B. `crontab -e` als root; auf Alpine vorher `rc-update add crond && rc-service crond start`):
+Ohne `user:` liefe der Container als root, und alle Dateien in `/srv/calibre` gehörten root. Die passenden Werte liefert `id` für den gewünschten Benutzer. Zielordner und rclone-Konfiguration müssen ihm gehören – rclone schreibt beim Erneuern des Google-Tokens in die `rclone.conf`:
+
+```sh
+sudo chown -R 1000:1000 /srv/calibre /opt/calibre-sync/rclone
+```
+
+Cron-Eintrag (z. B. `crontab -e` als root oder als dieser Benutzer, sofern er in der Gruppe `docker` ist; auf Alpine vorher `rc-update add crond && rc-service crond start`):
 
 ```cron
 # Calibre-Bibliothek jede Nacht um 3:17 aus Google Drive holen
