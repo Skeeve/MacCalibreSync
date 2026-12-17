@@ -28,10 +28,18 @@ INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 DEST="$INSTALL_DIR/$NAME.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# Signatur-Identität: Name eines Codesignatur-Zertifikats im Schlüsselbund,
-# z. B. "Calibre-Sync Signing". Standard "-" = ad-hoc (Datenschutz-Freigaben
-# gehen dann bei jedem Build verloren).
-SIGN_ID="${SIGN_ID:--}"
+# Signatur-Identität: Name eines Codesignatur-Zertifikats im Schlüsselbund.
+# Ohne SIGN_ID wird $DEFAULT_SIGN_ID genommen, falls als gültig vorhanden, sonst
+# "-" = ad-hoc (Datenschutz-Freigaben gehen dann bei jedem Build verloren).
+# SIGN_ID="-" erzwingt ad-hoc.
+DEFAULT_SIGN_ID="Calibre-Sync Signing"
+if [ -z "${SIGN_ID:-}" ]; then
+  SIGN_ID="-"
+  # -v: nur gültige (nicht abgelaufene, vertrauenswürdige) Identitäten
+  case "$(security find-identity -v -p codesigning 2>/dev/null || true)" in
+    *"\"$DEFAULT_SIGN_ID\""*) SIGN_ID="$DEFAULT_SIGN_ID" ;;
+  esac
+fi
 BUNDLE_ID="de.skeeve.calibre-sync"
 
 # Dateitypen, die das Programm (wie Calibre) annimmt
@@ -90,9 +98,18 @@ build() {
 
   # Mit festem Zertifikat behält macOS die Datenschutz-Freigaben über Neu-Builds hinweg.
   # Ad-hoc ("-") ändert die Identität bei jedem Build → Freigaben gehen verloren.
-  echo "==> Signiere mit: $SIGN_ID"
+  echo "==> Signiere"
   codesign --force --sign "$SIGN_ID" "$APP"
   codesign --verify "$APP"
+  # Tatsächlich verwendete Identität aus der fertigen Signatur lesen
+  local SIGINFO SIGNER
+  SIGINFO=$(codesign -dvv "$APP" 2>&1)
+  case "$SIGINFO" in
+    *Signature=adhoc*) SIGNER="ad-hoc (ohne Zertifikat)" ;;
+    *) SIGNER=$(sed -n 's/^Authority=//p' <<<"$SIGINFO" | sed -n 1p)
+       SIGNER="${SIGNER:-$SIGN_ID}" ;;
+  esac
+  echo "    signiert mit: $SIGNER"
   touch "$APP"
   echo "    fertig: $APP"
 }

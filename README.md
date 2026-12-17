@@ -44,7 +44,7 @@ cd MacCalibreSync
 ./build.sh install
 ```
 
-Ohne weitere Einstellungen wird ad-hoc signiert. Das funktioniert, aber macOS vergisst dann nach jedem neuen Build die Datenschutz-Freigaben (siehe [Signieren](#signieren-mit-eigenem-zertifikat)).
+Gibt es im Schlüsselbund ein gültiges Zertifikat `Calibre-Sync Signing`, wird es automatisch zum Signieren benutzt. Andernfalls wird ad-hoc signiert. Das funktioniert, aber macOS vergisst dann nach jedem neuen Build die Datenschutz-Freigaben (siehe [Signieren](#signieren-mit-eigenem-zertifikat)).
 
 `build.sh` kennt folgende Befehle:
 
@@ -57,7 +57,7 @@ Ohne weitere Einstellungen wird ad-hoc signiert. Das funktioniert, aber macOS ve
 
 ### Fertiges Programm von GitHub
 
-Bei jedem Tag `v*` baut ein GitHub-Workflow das Programm und hängt es als ZIP an das Release. Diese Version ist nur ad-hoc signiert und nicht von Apple notarisiert. macOS blockiert sie deshalb beim ersten Start. Abhilfe:
+Bei jedem Tag `v*` baut ein GitHub-Workflow das Programm und hängt es als ZIP an das Release. Diese Version ist nicht von Apple notarisiert und – sofern kein [Zertifikat in GitHub hinterlegt](#zertifikat-in-github-hinterlegen) ist – nur ad-hoc signiert. macOS blockiert sie deshalb beim ersten Start. Abhilfe:
 
 - Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“, oder
 - `xattr -dr com.apple.quarantine /Applications/Calibre-Sync.app`
@@ -68,7 +68,7 @@ Rechnerspezifische Einstellungen kommen in eine Datei `build.local` neben `build
 
 ```sh
 # build.local
-SIGN_ID="Calibre-Sync Signing"   # Codesignatur-Zertifikat (Standard: "-" = ad-hoc)
+SIGN_ID="Mein Zertifikat"        # Codesignatur-Zertifikat (Standard: "Calibre-Sync Signing", falls gültig vorhanden, sonst "-" = ad-hoc)
 INSTALL_DIR="$HOME/Applications" # Ziel für ./build.sh install (Standard: /Applications)
 ```
 
@@ -79,14 +79,40 @@ macOS merkt sich Freigaben wie „Zugriff auf Wechselmedien“ anhand der Signat
 Einmalig **auf jedem Mac, auf dem gebaut wird**:
 
 1. Schlüsselbundverwaltung → Menü „Schlüsselbundverwaltung“ → Zertifikatsassistent → „Zertifikat erstellen …“
-2. Name: `Calibre-Sync Signing`, Identitätstyp: **Selbst signiertes Stammzertifikat**, Zertifikattyp: **Codesignatur**
+2. Name: `Calibre-Sync Signing`, Identitätstyp: **Selbst signiertes Stammzertifikat**, Zertifikattyp: **Codesignatur**. „Standardwerte überschreiben“ ankreuzen und als Gültigkeit z. B. `3650` Tage eintragen (Standard ist nur ein Jahr), alles Weitere unverändert übernehmen.
 3. Das neue Zertifikat doppelklicken → „Vertrauen“ → bei „Codesignierung“: **Immer vertrauen**
 4. Prüfen: `security find-identity -v -p codesigning` muss `"Calibre-Sync Signing"` als gültig auflisten.
-5. `SIGN_ID="Calibre-Sync Signing"` in `build.local` eintragen.
+
+`build.sh` findet das Zertifikat dann von selbst. Nur bei einem anderen Namen muss `SIGN_ID="…"` in `build.local` eingetragen werden; `SIGN_ID="-"` erzwingt ad-hoc.
 
 Beim ersten Build fragt macOS evtl., ob `codesign` den Schlüssel verwenden darf → „Immer erlauben“.
 
 > **Wichtig:** Das Programm auf dem Mac bauen, auf dem es auch laufen soll, oder als ZIP übertragen (`./build.sh zip`, dann mit `ditto -x -k` auspacken). Kopieren mit `scp -r` über eine bestehende Installation beschädigt die Signatur – macOS verweigert dann still alle Freigaben.
+
+Läuft das Zertifikat ab, funktionieren bereits signierte Programme weiter. Für neue Builds braucht es dann ein neues Zertifikat, und die Freigaben müssen einmal neu erteilt werden. Ein altes Zertifikat gleichen Namens vorher löschen, sonst ist der Name für `codesign` mehrdeutig.
+
+### Zertifikat in GitHub hinterlegen
+
+Damit auch die Releases mit diesem Zertifikat signiert werden, braucht der Workflow es als Secret. Ohne Secrets signiert er ad-hoc.
+
+1. Schlüsselbundverwaltung → „Meine Zertifikate“ → Rechtsklick auf `Calibre-Sync Signing` → „exportieren …“ → Format **Personal Information Exchange (.p12)**, als `signing.p12` **außerhalb des Repos** speichern und ein starkes Passwort vergeben.
+2. Die Datei base64-kodiert in die Zwischenablage kopieren:
+
+   ```sh
+   base64 -i signing.p12 | pbcopy
+   ```
+
+3. Auf GitHub im Repo: Settings → Secrets and variables → Actions → Reiter **Secrets** (nicht „Variables“) → „New repository secret“:
+
+   | Name                | Wert                              |
+   |---------------------|-----------------------------------|
+   | `SIGN_P12_BASE64`   | Inhalt der Zwischenablage         |
+   | `SIGN_P12_PASSWORD` | das beim Export vergebene Passwort |
+
+4. `signing.p12` löschen oder sicher verwahren, z. B. im Passwortmanager.
+5. Testen: Actions → „Build Calibre-Sync“ → „Run workflow“. Im Schritt „Bauen und packen“ muss `signiert mit: Calibre-Sync Signing` stehen.
+
+Wer Schreibrechte im Repo hat, kann die Secrets über einen Workflow auslesen und damit Programme unter dieser Identität signieren.
 
 ## Einrichtung
 
