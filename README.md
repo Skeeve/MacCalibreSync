@@ -237,7 +237,7 @@ Die Bibliothek auf dem Server nur lesen (z. B. mit calibre-web, Volume read-only
 
 - Während Calibre läuft, wartet das Programm darauf und kann keine weiteren Dateien entgegennehmen. Weitere Bücher dann direkt auf Calibre ziehen.
 - Läuft Calibre bereits (ohne Calibre-Sync gestartet), werden übergebene Dateien nur an Calibre weitergereicht; ein Sync findet aus diesem Aufruf nicht statt.
-- Der Fortschrittsbalken folgt der Prozentangabe von rclone. Ist kaum etwas zu übertragen, bleibt er stehen – Laufzeit und Statuszeile zeigen trotzdem, dass noch gearbeitet wird.
+- Solange rclone noch keine Restzeit (ETA) größer 0 gemeldet hat, läuft der Fortschrittsbalken ohne Prozentwert hin und her. Danach zeigt er den Anteil der bisherigen Laufzeit an der voraussichtlichen Gesamtdauer (Laufzeit + ETA). Korrigiert rclone die ETA nach oben, springt er entsprechend zurück. Ist kaum etwas zu übertragen, kann er den ganzen Sync über im Lauf-Modus bleiben.
 
 ## Projektstruktur
 

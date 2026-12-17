@@ -117,20 +117,41 @@ on mainFlow(filePaths)
 	-- Fortschrittsfenster aktualisieren, bis rclone fertig ist
 	set progress description to "Synchronisiere mit Google Drive …"
 	set progress additional description to "Starte rclone …"
-	set progress total steps to 100
+	-- -1 = unbestimmt: Der Balken läuft, bis rclone erstmals eine Restzeit > 0 meldet
+	set progress total steps to -1
 	set progress completed steps to 0
+	set etaKnown to false
+	set etaSecs to -1
+	set totalSecs to 0 -- voraussichtliche Gesamtdauer
+	set lastStat to ""
 	set cancelled to false
 	set startTime to current date
 	repeat until my fileExists(rcFile)
 		try
 			delay 2
-			set progress description to "Synchronisiere mit Google Drive … (Laufzeit " & my fmtDuration((current date) - startTime) & ")"
+			set elapsed to (current date) - startTime
+			set progress description to "Synchronisiere mit Google Drive … (Laufzeit " & my fmtDuration(elapsed) & ")"
 			-- letzte Statistikzeile dieses Laufs (nach der Startmarke)
 			set stat to do shell script "awk '/=== Sync gestartet ===/{l=\"\"} /ETA/{l=$0} END{print l}' " & quoted form of logFile & " | sed -E 's/^[0-9\\/]+ ([0-9:]+) +INFO +: *(.*)$/Stand \\1 – \\2/'"
 			if stat is not "" then
 				set progress additional description to stat
-				set pct to do shell script "printf '%s' " & quoted form of stat & " | grep -oE '[0-9]+%' | head -1 | tr -d '%'"
-				if pct is not "" then set progress completed steps to (pct as integer)
+				if stat is not lastStat then
+					-- Neue Statistik (alle 10 s): Laufzeit + Restzeit = 100 %
+					set lastStat to stat
+					set etaSecs to my etaSeconds(stat)
+					if etaSecs ≥ 0 then set totalSecs to elapsed + etaSecs
+					if etaSecs > 0 and not etaKnown then
+						set etaKnown to true
+						set progress total steps to 1000
+					end if
+				end if
+			end if
+			-- Auch zwischen zwei Statistiken weiterrechnen. Ohne aktuelle Restzeit
+			-- („ETA -“) bleibt der Balken stehen; voll ist er erst am Ende.
+			if etaKnown and etaSecs ≥ 0 then
+				set steps to (1000 * elapsed) div totalSecs
+				if steps > 990 then set steps to 990
+				set progress completed steps to steps
 			end if
 		on error e number n
 			if n is -128 then
@@ -166,6 +187,7 @@ on mainFlow(filePaths)
 		end try
 	end if
 	
+	set progress total steps to 100
 	set progress completed steps to 100
 	set progress description to ""
 	set progress additional description to ""
@@ -275,6 +297,21 @@ end loadConfig
 on logLine(msg)
 	do shell script "printf '%s %s\\n' \"$(date '+%Y/%m/%d %H:%M:%S')\" " & quoted form of ("=== " & msg & " ===") & " >> " & quoted form of logFile
 end logLine
+
+
+-- Restzeit aus einer rclone-Statistikzeile in Sekunden ("ETA 1h2m3s" → 3723),
+-- -1, wenn rclone keine nennt ("ETA -")
+on etaSeconds(stat)
+	return (do shell script "printf '%s\\n' " & quoted form of stat & " | awk '{
+		n = split(\"y w d h m s\", u, \" \"); split(\"31536000 604800 86400 3600 60 1\", f, \" \")
+		r = -1
+		if (match($0, /ETA [0-9][0-9.ywdhms]*/)) {
+			t = substr($0, RSTART + 4, RLENGTH - 4); r = 0
+			for (i = 1; i <= n; i++) if (p = index(t, u[i])) { r += substr(t, 1, p - 1) * f[i]; t = substr(t, p + 1) }
+		}
+		printf \"%d\", r
+	}'") as integer
+end etaSeconds
 
 
 -- Sekunden → "m:ss" bzw. "h:mm:ss"
