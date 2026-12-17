@@ -62,6 +62,15 @@ Bei jedem Tag `v*` baut ein GitHub-Workflow das Programm und hängt es als ZIP a
 - Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“, oder
 - `xattr -dr com.apple.quarantine /Applications/Calibre-Sync.app`
 
+### Neues Release erstellen
+
+```sh
+git tag -a v1.0.0 -m "Calibre-Sync 1.0.0"
+git push origin v1.0.0
+```
+
+Die Versionsnummer der App übernimmt `build.sh` aus dem letzten Tag `v*`.
+
 ### Lokale Build-Einstellungen
 
 Rechnerspezifische Einstellungen kommen in eine Datei `build.local` neben `build.sh`. Sie wird von `build.sh` eingelesen und ist per `.gitignore` vom Repo ausgeschlossen:

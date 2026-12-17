@@ -42,6 +42,13 @@ if [ -z "${SIGN_ID:-}" ]; then
 fi
 BUNDLE_ID="de.skeeve.calibre-sync"
 
+# Version aus dem letzten Git-Tag "v*": v1.0.0 → 1.0.0; bei Ständen danach z. B.
+# 1.0.0-3-gabc1234, mit nicht eingecheckten Änderungen zusätzlich "-dirty".
+# Ohne Tag: 0.0.0
+VERSION=$(git describe --tags --match 'v[0-9]*' --dirty 2>/dev/null || true)
+VERSION="${VERSION#v}"
+VERSION="${VERSION:-0.0.0}"
+
 # Dateitypen, die das Programm (wie Calibre) annimmt
 UTIS=(org.idpf.epub-container com.adobe.pdf)
 EXTS=(epub pdf mobi azw azw3 azw4 kfx prc pdb fb2 fbz lit lrf djvu djv cbz cbr cb7 cbc chm)
@@ -70,6 +77,13 @@ build() {
   echo "==> Setze Bundle-ID $BUNDLE_ID"
   "$PB" -c "Set :CFBundleIdentifier $BUNDLE_ID" "$PL" 2>/dev/null \
     || "$PB" -c "Add :CFBundleIdentifier string $BUNDLE_ID" "$PL"
+
+  echo "==> Setze Version $VERSION"
+  "$PB" -c "Set :CFBundleShortVersionString $VERSION" "$PL" 2>/dev/null \
+    || "$PB" -c "Add :CFBundleShortVersionString string $VERSION" "$PL"
+  # CFBundleVersion darf nur aus Zahlen und Punkten bestehen
+  "$PB" -c "Set :CFBundleVersion ${VERSION%%-*}" "$PL" 2>/dev/null \
+    || "$PB" -c "Add :CFBundleVersion string ${VERSION%%-*}" "$PL"
 
   echo "==> Registriere E-Book-Dateitypen (für „Öffnen mit“)"
   "$PB" -c "Delete :CFBundleDocumentTypes" "$PL" 2>/dev/null || true
