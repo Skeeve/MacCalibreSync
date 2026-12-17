@@ -1,0 +1,15 @@
+# Calibre-Bibliothek auf einem Linux-Server aus Google Drive spiegeln.
+# Wird per Cron mit "docker compose run --rm calibre-sync" aufgerufen (siehe README.md).
+
+services:
+  calibre-sync:
+    image: rclone/rclone
+    profiles: ["cron"]                       # nicht bei "docker compose up" starten
+    user: "1000:1000"                        # UID:GID des Besitzers von /srv/calibre (siehe `id`)
+    environment:
+      - RCLONE_CACHE_DIR=/tmp/rclone-cache   # ohne Home-Verzeichnis im Container
+    volumes:
+      - ./rclone:/config/rclone              # rclone.conf vom Mac hierher kopieren
+      - ./sync.sh:/sync.sh:ro
+      - /srv/calibre:/data                   # Bibliothek landet in /srv/calibre/calibre
+    entrypoint: ["/bin/sh", "/sync.sh"]

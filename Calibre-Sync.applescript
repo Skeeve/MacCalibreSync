@@ -100,6 +100,7 @@ on mainFlow(filePaths)
 	set stamp to do shell script "date +%F_%H%M%S"
 	set cmd to shPath & "rclone sync " & quoted form of libPath & " " & quoted form of remoteDir & ¬
 		" --exclude '.caltrash/**'" & ¬
+		" --exclude '/.calibre-sync-stamp'" & ¬
 		" --backup-dir " & quoted form of (archivDir & "/" & stamp) & ¬
 		" --max-delete " & maxDelete & ¬
 		" --log-file " & quoted form of logFile & ¬
@@ -153,6 +154,16 @@ on mainFlow(filePaths)
 		my logLine("Sync abgebrochen")
 	else
 		my logLine("Sync beendet (Code " & errNum & ")")
+	end if
+	
+	-- Erledigt-Marke schreiben: Andere Rechner erkennen daran, dass ein
+	-- vollständiger neuer Stand vorliegt (und sparen sich sonst den Sync)
+	if errNum is 0 and not cancelled then
+		try
+			do shell script shPath & "date -u '+%Y-%m-%dT%H:%M:%SZ' | rclone rcat " & quoted form of (remoteDir & "/.calibre-sync-stamp")
+		on error e
+			my logLine("Erledigt-Marke konnte nicht geschrieben werden: " & e)
+		end try
 	end if
 	
 	set progress completed steps to 100

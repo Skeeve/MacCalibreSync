@@ -192,41 +192,44 @@ rclone check "/Pfad/zur/Calibre Library" gdrive:Calibre --exclude ".caltrash/**"
 
 ## Gegenstück auf einem Linux-Server
 
-Ein Server kann die Bibliothek mit dem offiziellen rclone-Container per Cron aus dem Drive holen. Der Container läuft nur für die Dauer des Syncs.
+Im Ordner [`server/`](server/) liegt alles, um die Bibliothek auf einem Linux-Server per Cron aus dem Drive zu holen – mit dem offiziellen rclone-Container, der nur für die Dauer des Syncs läuft.
 
-`/opt/calibre-sync/compose.yaml`:
+### Erledigt-Marke
 
-```yaml
-services:
-  calibre-sync:
-    image: rclone/rclone
-    profiles: ["cron"]            # nicht bei "docker compose up" starten
-    user: "1000:1000"             # UID:GID des Besitzers von /srv/calibre (siehe `id`)
-    environment:
-      - RCLONE_CACHE_DIR=/tmp/rclone-cache   # ohne Home-Verzeichnis im Container
-    volumes:
-      - ./rclone:/config/rclone   # rclone.conf vom Mac hierher kopieren
-      - /srv/calibre:/data
-    command: >
-      sync gdrive:Calibre /data/calibre
-      --exclude ".caltrash/**"
-      --log-level INFO
+Nach jedem **erfolgreich abgeschlossenen** Sync schreibt Calibre-Sync die Datei `.calibre-sync-stamp` mit einem Zeitstempel ins Drive. `server/sync.sh` vergleicht sie mit der zuletzt übernommenen Marke und synchronisiert nur, wenn sich etwas getan hat. Das Prüfen dauert Sekunden statt Minuten.
+
+Die Marke ist zuverlässiger als ein Vergleich von `metadata.db`: Bricht ein Mac-Sync ab, kann die neue Datenbank schon oben sein, während noch Bücher fehlen. Die Marke entsteht dagegen erst, wenn wirklich alles übertragen ist. Gibt es (noch) keine Marke, synchronisiert der Server jedes Mal.
+
+### Einrichtung
+
+```sh
+sudo mkdir -p /opt/calibre-sync/rclone
+sudo cp server/compose.yaml server/sync.sh /opt/calibre-sync/
+# rclone.conf vom Mac (~/.config/rclone/rclone.conf) nach /opt/calibre-sync/rclone/ kopieren
 ```
 
-Ohne `user:` liefe der Container als root, und alle Dateien in `/srv/calibre` gehörten root. Die passenden Werte liefert `id` für den gewünschten Benutzer. Zielordner und rclone-Konfiguration müssen ihm gehören – rclone schreibt beim Erneuern des Google-Tokens in die `rclone.conf`:
+In `compose.yaml` bei `user:` die UID:GID des Benutzers eintragen, dem die Bibliothek auf dem Server gehören soll (`id <benutzer>`). Ohne diese Zeile liefe der Container als root, und alle Dateien gehörten root. Zielordner und rclone-Konfiguration müssen diesem Benutzer gehören – rclone schreibt beim Erneuern des Google-Tokens in die `rclone.conf`:
 
 ```sh
 sudo chown -R 1000:1000 /srv/calibre /opt/calibre-sync/rclone
 ```
 
-Cron-Eintrag (z. B. `crontab -e` als root oder als dieser Benutzer, sofern er in der Gruppe `docker` ist; auf Alpine vorher `rc-update add crond && rc-service crond start`):
+Die Bibliothek landet in `/srv/calibre/calibre`, die zuletzt übernommene Marke in `/srv/calibre/.last-sync-stamp`. Ein erster Test:
 
-```cron
-# Calibre-Bibliothek jede Nacht um 3:17 aus Google Drive holen
-17 3 * * *  cd /opt/calibre-sync && flock -n /tmp/calibre-sync.lock docker compose run --rm calibre-sync >> /var/log/calibre-sync.log 2>&1
+```sh
+cd /opt/calibre-sync && docker compose run --rm calibre-sync
 ```
 
-`flock -n` verhindert, dass sich zwei Läufe überschneiden, falls einer länger dauert. Nachts zu synchronisieren hat den Vorteil, dass der Server nie einen Stand erwischt, den der Mac gerade erst hochlädt.
+### Cron
+
+Eintrag z. B. per `crontab -e` als root oder als der Benutzer von oben, sofern er in der Gruppe `docker` ist (dann das Log an einen Ort legen, an dem er schreiben darf). Auf Alpine vorher `rc-update add crond && rc-service crond start`.
+
+```cron
+# Calibre-Bibliothek stündlich prüfen, nur bei neuem Stand synchronisieren
+7 * * * *  cd /opt/calibre-sync && flock -n /tmp/calibre-sync.lock docker compose run --rm calibre-sync >> /var/log/calibre-sync.log 2>&1
+```
+
+Weil ein Lauf ohne neuen Stand nur Sekunden dauert, kann der Server ruhig oft nachsehen. `flock -n` verhindert, dass sich zwei Läufe überschneiden, falls ein Sync länger dauert.
 
 Die Bibliothek auf dem Server nur lesen (z. B. mit calibre-web, Volume read-only), nie dort verändern.
 
@@ -243,4 +246,6 @@ Calibre-Sync.applescript    Quelltext des Programms
 Calibre-Sync.icns / .png    Icon
 build.sh                    Build-Skript (lokal und in GitHub Actions)
 .github/workflows/build.yml Build + Release bei Tags v*
+server/compose.yaml         rclone-Container für den Linux-Server
+server/sync.sh              Server-Sync, nur bei neuer Erledigt-Marke
 ```
